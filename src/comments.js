@@ -16,6 +16,7 @@
   const AI_TOPIC_RE = /deep\s*seek|深度求索|大模型|AIGC|人工智能|\bAI\b|agent|智能体|桌宠|大肥鱼|鲸鱼娘|\bDSH\b|白饭|harness|claude|gpt|gemini|\bllm\b/i;
   let callout = new Map(); // mid -> 被几个人点名是大肥鱼
   let burst = new Map(); // ctime(秒) -> Set(mid)：同秒发评聚类（机器人排程痕迹）
+  const apiByMid = new Map(); // 接口层拦掉的评论按账号累计：mid → { r: 主楼数, p: 回复数 }，放过时据此回退计数
   const threadCounted = new Map(); // 已按整楼计过数的线程（去重）：rpid → 当时计入的楼中楼条数（放回来时按这个数撤回）
   const countedEls = new Set(); // 已计数/记入回收站的评论（配合主世界预隐藏去重）
 
@@ -55,7 +56,17 @@
   window.addEventListener('message', (e) => {
     if (e.source !== window || e.origin !== location.origin || !e.data || e.data.source !== 'dfy-main') return;
     // 接口层拦截的评论：进回收站（可审计、可恢复）。全文/特征从 pre-scan 已入库的数据与判定结果就近补全
+    if (e.data.type === 'api-first') {
+      apiByMid.clear(); // 首屏请求：新一轮拦截从零开始（计数条同步归零）
+      return;
+    }
     if (e.data.type === 'api-blocked') {
+      for (const [m, v] of Object.entries(e.data.byMid || {})) {
+        const cur = apiByMid.get(m) || { r: 0, p: 0 };
+        cur.r += v.r || 0;
+        cur.p += v.p || 0;
+        apiByMid.set(m, cur);
+      }
       for (const it of e.data.items || []) {
         const mid = String(it.m || '');
         const full = items.get(String(it.id || ''));
@@ -736,7 +747,7 @@
     if (!entry.id && !entry.mid) return;
     entry.t = Date.now();
     removedLog.unshift(entry);
-    if (removedLog.length > 200) removedLog.length = 200;
+    if (removedLog.length > 2000) removedLog.length = 2000; // 本页会话记录上限
     removedPending.push({
       id: String(entry.id || ''),
       mid: String(entry.mid || ''),
@@ -763,7 +774,7 @@
       removedTimer = setTimeout(flushRemoved, 4000);
     }
   }
-  C.removedList = () => removedLog.slice(0, 100);
+  C.removedList = () => removedLog.slice(0, 500);
   /** 恢复 = 加入白名单 + 移出屏蔽名单（后台原子完成）；接口层拦掉的评论刷新页面后才会重新出现 */
   /** 放行一个账号。opts.learn 默认 true：同时把它命中的特征记为误判（「不是 AI」）；false = 只放行（「放过」）。 */
   C.restore = async function (mid, opts = {}) {
@@ -774,7 +785,14 @@
     const reasons = a && a.verdict ? a.verdict.reasons : []; // 放行前取依据，放行后判定会变
     if (DFY.callBg) await DFY.callBg({ type: 'wl-promote', mid, name });
     const learned = opts.learn === false ? 0 : await C.feedbackHuman(reasons);
-    if (DFY.bubble && DFY.bubble.flash) DFY.bubble.flash(opts.learn === false ? '已放过' : learned ? '已标记为不是 AI，相关特征已记为误判' : '已标记为不是 AI');
+    // 接口层拦掉的评论没进过 DOM，不会被「放回来」逻辑回退：这里按账号精确回退计数；这些评论刷新页面后才会重新出现
+    const ap = apiByMid.get(mid);
+    if (ap) {
+      DFY.counter.add(-ap.r, -ap.p);
+      apiByMid.delete(mid);
+    }
+    const tail = ap ? '（被拦截的评论刷新页面后恢复）' : '';
+    if (DFY.bubble && DFY.bubble.flash) DFY.bubble.flash((opts.learn === false ? '已放过' : learned ? '已标记为不是 AI，相关特征已记为误判' : '已标记为不是 AI') + tail);
     DFY.lists.white[mid] = { n: name, t: Date.now() };
     delete DFY.lists.block[mid];
     // 会话回收站同步移除该账号的记录，恢复动作立刻可见
@@ -993,6 +1011,7 @@
     llmDone.clear();
     grace.clear();
     removedLog.length = 0;
+    apiByMid.clear();
     upMid = '';
     video = null;
     aiTopic = false;

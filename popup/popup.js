@@ -21,14 +21,34 @@
     $('fp').textContent = `指纹 ${chrome.runtime.id.slice(0, 10)} · v${chrome.runtime.getManifest().version}`;
   } catch (e) {}
 
+  /* 历史隐藏记录是分段存储的：removedLog = 最新一段，removedMeta.segs = 封存段（旧→新）。
+   * 计数只读元数据；导出时才把所有段读出来。 */
+  async function removedParts() {
+    const o = await DFY.store.get(['removedLog', 'removedMeta']);
+    const head = Array.isArray(o.removedLog) ? o.removedLog : [];
+    const segs = o.removedMeta && Array.isArray(o.removedMeta.segs) ? o.removedMeta.segs : [];
+    return { head, segs };
+  }
+  async function removedTotal() {
+    const { head, segs } = await removedParts();
+    return head.length + segs.reduce((a, s) => a + (s.n || 0), 0);
+  }
+  async function loadRemovedAll() {
+    const { head, segs } = await removedParts();
+    const keys = segs.map((s) => s.k);
+    const o = keys.length ? await DFY.store.get(keys) : {};
+    const older = segs.slice().reverse().flatMap((s) => (Array.isArray(o[s.k]) ? o[s.k] : []));
+    return [...head, ...older]; // 新 → 旧
+  }
+
   /* 存储自检：绕过一切界面逻辑直读 chrome.storage 原始计数，专治「列表 0 但导入说已存在」这类灵异 */
   async function renderSelfCheck() {
     let bl = 0, wl = 0, rl = 0, il = 0;
     try {
-      const o = await chrome.storage.local.get(['blocklist', 'whitelist', 'removedLog', 'importLog']);
+      const o = await chrome.storage.local.get(['blocklist', 'whitelist', 'removedLog', 'removedMeta', 'importLog']);
       bl = o.blocklist && typeof o.blocklist === 'object' ? Object.keys(o.blocklist).length : 0;
       wl = o.whitelist && typeof o.whitelist === 'object' ? Object.keys(o.whitelist).length : 0;
-      rl = Array.isArray(o.removedLog) ? o.removedLog.length : 0;
+      rl = (Array.isArray(o.removedLog) ? o.removedLog.length : 0) + ((o.removedMeta && o.removedMeta.segs) || []).reduce((a, s) => a + (s.n || 0), 0);
       il = Array.isArray(o.importLog) ? o.importLog.length : 0;
     } catch (e) {}
     $('selfcheck').textContent = `存储自检：屏蔽 ${bl}，放行 ${wl}，历史记录 ${rl}，导入日志 ${il}`;
@@ -70,7 +90,12 @@
 
   /* 识别灵敏度：滑块方向与文字一致——「严格」= 稍有痕迹就隐藏 = 隐藏门槛低；「宽松」= 证据确凿才隐藏 = 门槛高。
    * 以前滑块最右（严格）对应门槛 80%，和悬浮台里的「严格 = 50%」相反，说明文字也只讲分数、不讲后果。 */
-  const WORDS_MAX = 500; // 屏蔽词上限，与识别引擎 compileWords 的上限一致
+  // 名单分页：一次显示多少条，点「显示更多」再加；搜索始终在全部账号里查。
+  // 这几个必须声明在首次渲染之前（let / const 有暂时性死区，放在用到的函数后面会在初始化时报错）
+  let blLimit = 200; // 已屏蔽账号，每次再加 300
+  let rbLimit = 100; // 本页隐藏记录，每次再加 100
+  const moreRow = (key, left) => `<li class="more"><button data-more="${key}">显示更多（还有 ${left} 条）</button></li>`;
+  const WORDS_MAX = 5000; // 屏蔽词上限，与识别引擎 compileWords 的上限一致
   const TH_MIN = 45, TH_MAX = 80;
   const thLabel = (t) => (t >= 65 ? '宽松' : t >= 55 ? '标准' : '严格');
   function renderTh(t) {
@@ -230,12 +255,12 @@
     $('rb-n').textContent = lastRemoved.length;
     $('rb').innerHTML = lastRemoved.length
       ? lastRemoved
-          .slice(0, 50)
+          .slice(0, rbLimit)
           .map(
             (x) =>
               `<li><a class="n" href="https://space.bilibili.com/${esc(x.mid || '')}" target="_blank">${esc(x.name || x.mid || '未知账号')}</a><span class="d" title="${esc(x.text || '')}">${esc((x.text || '').slice(0, 18))}${x.src === 'api' ? ' · 拦截' : ''}</span><button data-rb="${esc(x.mid || '')}" title="不是 AI：加入放行名单，并把命中的特征记为误判">不是</button><button data-rp="${esc(x.mid || '')}" title="不隐藏这个账号，不记为误判">放过</button></li>`
           )
-          .join('')
+          .join('') + (lastRemoved.length > rbLimit ? moreRow('rb', lastRemoved.length - rbLimit) : '')
       : '<li class="empty">本页还没有隐藏评论</li>';
   }
   $('rb-export').onclick = () => {
@@ -259,19 +284,17 @@
   });
 
   /* ---------- 隐藏总记录（跨页面跨会话持久化，removedLog） ---------- */
-  let lastAll = [];
   async function renderRemovedAll() {
+    let n = 0;
     try {
-      const st = await DFY.store.get('removedLog');
-      lastAll = Array.isArray(st) ? st : [];
-    } catch (e) {
-      lastAll = [];
-    }
-    $('rba-n').textContent = lastAll.length;
+      n = await removedTotal();
+    } catch (e) {}
+    $('rba-n').textContent = n;
   }
-  $('rba-export').onclick = () => {
-    if (!lastAll.length) return;
-    const data = { app: 'DeepSieve', type: 'removed-all', exported: new Date().toISOString(), removed: lastAll.map(({ id, ...r }) => r) };
+  $('rba-export').onclick = async () => {
+    const all = await loadRemovedAll();
+    if (!all.length) return;
+    const data = { app: 'DeepSieve', type: 'removed-all', exported: new Date().toISOString(), removed: all.map(({ id, ...r }) => r) };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -309,8 +332,14 @@
       if (Array.isArray(raw)) {
         const entries = normalizeRemoved(raw);
         if (!entries.length) return note('文件里没有可用的记录', false);
-        const res = await sendMsg({ type: 'rl-append', items: entries });
-        if (!res || !res.ok) return note('导入失败：' + ((res && res.error) || '后台无响应'), false);
+        // 分批发送（每批 2000 条），避免一条消息过大；deep = 对所有已存记录去重
+        let addedAll = 0, res = null;
+        for (let i = 0; i < entries.length; i += 2000) {
+          res = await sendMsg({ type: 'rl-append', items: entries.slice(i, i + 2000), deep: true });
+          if (!res || !res.ok) return note('导入失败：' + ((res && res.error) || '后台无响应'), false);
+          addedAll += res.added || 0;
+        }
+        res.added = addedAll;
         renderRemovedAll();
         appendImportLog('历史记录', res.added || 0, res.total || 0);
         return note(res.added ? `导入完成：文件共 ${entries.length} 条，新增 ${res.added} 条，其余重复或已存在，现有 ${res.total} 条` : `没有新增：文件里的 ${entries.length} 条都已存在，现有 ${res.total} 条`, true);
@@ -326,7 +355,6 @@
   };
   confirm2($('rba-clear'), async () => {
     await sendMsg({ type: 'rl-clear' });
-    lastAll = [];
     $('rba-n').textContent = 0;
   });
 
@@ -519,6 +547,14 @@
   document.addEventListener('click', async (e) => {
     const un = e.target.dataset && e.target.dataset.un;
     const unw = e.target.dataset && e.target.dataset.unw;
+    const more = e.target.dataset && e.target.dataset.more;
+    if (more === 'bl') {
+      blLimit += 300;
+      renderLists();
+    } else if (more === 'rb') {
+      rbLimit += 100;
+      renderRemoved();
+    }
     if (un) {
       await sendMsg({ type: 'bl-del', mid: un });
       await refreshLists();
@@ -561,7 +597,10 @@
     await DFY.store.set({ seen: {}, llmCache: {} });
     renderStats();
   });
-  $('bl-q').oninput = renderLists;
+  $('bl-q').oninput = () => {
+    blLimit = 200;
+    renderLists();
+  };
 
   function renderLists() {
     const all = Object.entries(S.blocklist).sort((a, b) => (b[1].t || 0) - (a[1].t || 0));
@@ -570,12 +609,12 @@
     $('bl-n').textContent = all.length;
     $('bl').innerHTML = bl.length
       ? bl
-          .slice(0, 300)
+          .slice(0, blLimit)
           .map(
             ([mid, v]) =>
               `<li>${v.a ? `<img src="${esc(v.a.replace(/^http:/, 'https:'))}@52w_52h.webp" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : `<span class="av">${esc(String(v.n || mid).slice(0, 1))}</span>`}<a class="n" href="https://space.bilibili.com/${esc(mid)}" target="_blank">${esc(v.n || mid)}</a><i class="tag${v.m ? ' hand' : ''}" title="${v.m ? '你手动拉黑的' : '由识别引擎自动加入（UP 主本人不受自动条目影响）'}">${v.m ? '手动' : '自动'}</i><span class="d">${v.t ? new Date(v.t).toLocaleDateString() : '导入'}</span><button data-un="${esc(mid)}">移除</button></li>`
           )
-          .join('')
+          .join('') + (bl.length > blLimit ? moreRow('bl', bl.length - blLimit) : '')
       : `<li class="empty">${q ? '没有匹配的账号' : '还没有屏蔽账号'}</li>`;
     const wl = Object.entries(S.whitelist).sort((a, b) => b[1].t - a[1].t);
     $('wl-n').textContent = wl.length;
@@ -647,7 +686,7 @@
         };
       })
       .sort((p, q) => p.t - q.t) // 按时间从旧到新，后台逐条放到最前，最终新的在上面
-      .slice(-2000);
+      .slice(-20000);
   }
 
   /** 名单合并写（后台队列），返回新增数与现有总数；失败带原因 */

@@ -91,6 +91,7 @@
       this.roots = Math.max(0, this.roots + (r || 0));
       this.replies = Math.max(0, this.replies + (s || 0));
       requestAnimationFrame(draw);
+      if (DFY.bubble && DFY.bubble.refresh) DFY.bubble.refresh();
     },
     total() {
       return this.roots + this.replies;
@@ -100,6 +101,7 @@
       this.replies = 0;
       cache = '';
       requestAnimationFrame(draw);
+      if (DFY.bubble && DFY.bubble.refresh) DFY.bubble.refresh();
     },
   };
 

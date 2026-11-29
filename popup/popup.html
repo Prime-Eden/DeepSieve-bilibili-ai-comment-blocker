@@ -29,7 +29,7 @@
     <div class="here-btns" id="here-btns"></div>
   </section>
 
-  <nav class="tabs" id="tabs">
+  <nav class="tabs" id="tabs"><i class="thumb"></i>
     <button data-tab="detect">识别</button>
     <button data-tab="words">屏蔽词</button>
     <button data-tab="ds">DeepSeek</button>
@@ -39,20 +39,20 @@
   <section class="panel" data-panel="detect">
     <div class="card">
       <div class="field-h">识别灵敏度 <em id="th-val">标准 · 门槛 60%</em></div>
-      <div class="slider"><span>宽松</span><input type="range" id="threshold" min="45" max="80" step="5" aria-label="识别灵敏度，越靠右越严格"><span>严格</span></div>
+      <div class="slider"><span>宽松</span><div class="rng"><input type="range" id="threshold" min="45" max="80" step="5" aria-label="识别灵敏度，越靠右越严格"><i style="--f:.286" title="宽松 70%"></i><i style="--f:.571" title="标准 60%"></i><i style="--f:.857" title="严格 50%"></i></div><span>严格</span></div>
       <p class="hint" id="th-hint"></p>
       <p class="hint small">对判错的账号点「不是」，账号加入放行名单，并降低它命中的特征在判定中的权重；点「拉黑」则提高权重；点「放过」只加入放行名单，不影响权重。同一特征净累计 3 次以上才开始影响判定，单次加减不超过 4 分，总量上限 8 分。</p>
     </div>
     <div class="card">
       <div class="field-h">悬停拉黑按钮</div>
-      <div class="seg" id="block-btn">
+      <div class="seg" id="block-btn"><i class="thumb"></i>
         <button data-v="auto">停留 1 秒</button>
         <button data-v="on">马上</button>
         <button data-v="off">关闭</button>
       </div>
       <p class="hint small">鼠标悬停在评论上时，在操作栏旁显示「拉黑」按钮。点击后该账号加入屏蔽名单，3 秒内可以撤销。「停留 1 秒」表示悬停 1 秒后显示，「马上」表示悬停即显示。</p>
       <div class="field-h">楼中楼处理</div>
-      <div class="seg" id="sub-policy">
+      <div class="seg" id="sub-policy"><i class="thumb"></i>
         <button data-v="fish">只隐藏该账号</button>
         <button data-v="thread">整楼隐藏</button>
         <button data-v="ignore">不处理</button>
@@ -74,7 +74,7 @@
 
   <section class="panel" data-panel="words">
     <div class="card">
-      <p class="hint top">评论中包含任一屏蔽词时，该账号的评论会被隐藏。匹配不区分大小写，最多 500 个词。</p>
+      <p class="hint top">评论中包含任一屏蔽词时，该账号的评论会被隐藏。匹配不区分大小写，最多 5000 个词。</p>
       <div class="word-add">
         <input type="text" id="word-in" placeholder="输入一个词，回车添加" maxlength="24" autocomplete="off" spellcheck="false">
         <button class="btn" id="word-add">添加</button>
@@ -122,7 +122,7 @@
     </div>
 
     <div class="rec-card">
-      <div class="field-h">历史隐藏记录 <em id="rba-n">0</em><span class="sub">所有视频累计的隐藏记录，最多保留 2000 条，可导出备查。</span></div>
+      <div class="field-h">历史隐藏记录 <em id="rba-n">0</em><span class="sub">所有视频累计的隐藏记录，最多保留 20000 条，可导出备查。</span></div>
       <div class="rec-actions">
         <label class="link" title="导入历史记录；如果是名单文件，会按名单导入">导入<input type="file" id="rba-import-file" accept="application/json,.json" hidden></label>
         <button class="link" id="rba-export" title="导出历史隐藏记录（JSON）">导出</button>

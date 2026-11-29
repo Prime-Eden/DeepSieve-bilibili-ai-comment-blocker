@@ -28,7 +28,8 @@
     llmCache: {}, // DeepSeek 精判缓存：mid -> {ai, r, t}
     bubblePos: null, // 悬浮控制台位置（视口比例，拖动后记忆）
     bubbleHinted: false, // 首次显示悬浮台时的一次性提示是否已出过
-    removedLog: [], // 隐藏总记录（跨页面跨会话持久化，上限 2000 条，新的挤掉旧的）
+    removedLog: [], // 隐藏总记录的最新一段（≤500 条）；更早的封存在 removedLog:s<序号>，总上限 20000 条，新的挤掉旧的
+    removedMeta: { segs: [], next: 1 }, // 封存段清单（旧→新）
     importLog: [], // 导入历史（名单页底部展示，上限 50 条）
     manualStats: {}, // 人工拉黑特征计数：tag -> 次数（判定强化的反馈回路，上限 200 个标签）
   };

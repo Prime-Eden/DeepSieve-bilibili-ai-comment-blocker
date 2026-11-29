@@ -290,6 +290,14 @@
     if (!data) return null;
     curUp = upOf(json) || upMid();
     let roots = 0, replies = 0;
+    const byMid = Object.create(null); // 每个账号被拦了几条（放过时据此精确回退计数）
+    const addM = (r, isRoot) => {
+      const m = midOf(r);
+      if (!m) return;
+      const o = byMid[m] || (byMid[m] = { r: 0, p: 0 });
+      if (isRoot) o.r++;
+      else o.p++;
+    };
     const ids = [];
     const items = []; // 回收站快照（谁被拦了），回传给隔离世界
 
@@ -301,6 +309,7 @@
       for (const r of list) {
         if (hit(r)) {
           replies++;
+          addM(r, false);
           take(r && r.rpid, ids);
           items.push(snapOf(r));
           continue;
@@ -309,7 +318,7 @@
       }
       if (!replies) return null;
       data.replies = kept;
-      return { roots, replies, ids, items };
+      return { roots, replies, ids, items, byMid };
     }
 
     const list = data.replies;
@@ -330,6 +339,7 @@
       const kids = (c && c.replies) || [];
       if (hit(c)) {
         roots++;
+        addM(c, true);
         take(c && c.rpid, ids);
         items.push(snapOf(c));
         for (const k of kids) if (k && k.rpid != null) take(k.rpid, ids); // 预览楼中楼一并带走
@@ -342,6 +352,7 @@
           if (hit(k)) {
             kidHits++;
             replies++;
+            addM(k, false);
             take(k && k.rpid, ids);
             items.push(snapOf(k));
             continue;
@@ -350,6 +361,7 @@
         }
         if (RULES.policy === 'thread' && kidHits) {
           roots++;
+          addM(c, true);
           take(c && c.rpid, ids);
           items.push(snapOf(c));
           for (const k of kids) if (k && k.rpid != null) take(k.rpid, ids);
@@ -365,7 +377,7 @@
 
     if (!roots && !replies) return null;
     if (roots) data.replies = kept;
-    return { roots, replies, ids, items };
+    return { roots, replies, ids, items, byMid };
   }
 
   /** 不做删改，只把响应里的评论原始数据摘出来，赶在页面渲染前送识别引擎同步打分 */
@@ -448,7 +460,7 @@
             } catch (e) {
               return res; // 复刻失败原样放行：评论闪现，DOM 层兜底
             }
-            emitEarly({ source: 'dfy-main', type: 'api-blocked', roots: f.roots, replies: f.replies, items: (f.items || []).slice(0, 20) });
+            emitEarly({ source: 'dfy-main', type: 'api-blocked', roots: f.roots, replies: f.replies, items: (f.items || []).slice(0, 20), byMid: f.byMid });
             return out;
           })
           .catch(() => res);
@@ -497,7 +509,7 @@
         if (xhr.__dfyFirst) emitEarly({ source: 'dfy-main', type: 'api-first' });
         if (!f || (!f.roots && !f.replies)) return (xhr.__dfyCache = null);
         // XHR 路径的命中数与回收站快照也要回传
-        emitEarly({ source: 'dfy-main', type: 'api-blocked', roots: f.roots, replies: f.replies, items: (f.items || []).slice(0, 20) });
+        emitEarly({ source: 'dfy-main', type: 'api-blocked', roots: f.roots, replies: f.replies, items: (f.items || []).slice(0, 20), byMid: f.byMid });
         r = { out: isJson ? obj : JSON.stringify(obj), roots: f.roots, replies: f.replies };
       } catch (err) {
         r = null;

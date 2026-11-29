@@ -161,7 +161,7 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
     if (msg.type === 'wl-clear') return wlClear();
     if (msg.type === 'wl-promote') return wlPromote(String(msg.mid || ''), msg.name);
     if (msg.type === 'bl-promote') return blPromote(String(msg.mid || ''), msg.name, msg.avatar, msg.score);
-    if (msg.type === 'rl-append') return rlAppend(msg.items);
+    if (msg.type === 'rl-append') return rlAppend(msg.items, !!msg.deep);
     if (msg.type === 'rl-clear') return rlClear();
     if (msg.type === 'il-append') return ilAppend(msg.kind, msg.added, msg.total);
     if (msg.type === 'ms-add') return msAdd(msg.tags);
@@ -280,35 +280,87 @@ function blPromote(mid, name, avatar, score) {
     return { ok: true };
   });
 }
-function rlAppend(items) {
+/* 隐藏记录分段存储：removedLog 放最新的一段（长到 2×RL_CHUNK 条时，把更早的 RL_CHUNK 条之外的部分封存），
+ * 封存的段存成 removedLog:s<序号>（每段 RL_CHUNK 条），之后不再改写；
+ * removedMeta 记录各封存段（旧→新）及其条数。以前整张表放在一个键里（上限 2000），每次追加都读写整张表，
+ * 放开到 RL_MAX 之后每次要读写十几 MB，所以改成分段：追加只动最新一段。 */
+const RL_CHUNK = 500, RL_MAX = 20000;
+const rlSegKey = (n) => `removedLog:s${n}`;
+const rlKey = (e) => (e.id || '') + '|' + (e.src || '');
+async function rlMeta() {
+  const m = await getKey('removedMeta', null);
+  return m && Array.isArray(m.segs) ? { segs: m.segs.filter((s) => s && s.k), next: +m.next || 1 } : { segs: [], next: 1 };
+}
+const rlTotal = (head, meta) => head.length + meta.segs.reduce((a, s) => a + (s.n || 0), 0);
+function rlNorm(e) {
+  return {
+    id: String(e.id || ''),
+    mid: String(e.mid || ''),
+    n: String(e.n || '').slice(0, 40),
+    x: String(e.x || '').slice(0, 500), // 全文（截 500）
+    sc: e.sc == null ? null : Math.max(0, Math.min(99, +e.sc || 0)),
+    f: Array.isArray(e.f) ? e.f.slice(0, 4).map((s) => String(s).slice(0, 60)) : [], // 发言特征
+    src: ['api', 'dom', 'manual'].includes(e.src) ? e.src : 'dom',
+    t: +e.t || Date.now(),
+  };
+}
+/** deep=true（导入）：对所有封存段去重；平时只对最新一段和最近两个封存段去重 */
+function rlAppend(items, deep) {
   return enqueue('removedLog', async () => {
-    let cur = asArray(await getKey('removedLog', []));
-    const seen = new Set(cur.map((e) => e.id + '|' + e.src));
+    const meta = await rlMeta();
+    const head = asArray(await getKey('removedLog', []));
+    const out = {};
+    const dels = [];
+    // 最新一段长到 2×RL_CHUNK（含旧版留下的整张表）：只留最新的 RL_CHUNK 条，更旧的部分封存成整段，按旧→新顺序登记。
+    // 留一段缓冲，是为了每次封存的都是整段，不会攒出一堆很小的段
+    const spill = () => {
+      if (head.length <= RL_CHUNK * 2) return;
+      const n = Math.floor((head.length - RL_CHUNK) / RL_CHUNK) * RL_CHUNK; // 只封存整段，零头留在当前段
+      const tail = head.splice(head.length - n); // 更旧的 n 条，新 → 旧
+      const parts = [];
+      for (let i = 0; i < tail.length; i += RL_CHUNK) parts.push(tail.slice(i, i + RL_CHUNK));
+      for (const part of parts.reverse()) {
+        const k = rlSegKey(meta.next++);
+        out[k] = part;
+        meta.segs.push({ k, n: part.length });
+      }
+    };
+    spill();
+    const seen = new Set(head.map(rlKey));
+    const check = deep ? meta.segs : meta.segs.slice(-2);
+    if (check.length) {
+      const o = await chrome.storage.local.get(check.map((s) => s.k));
+      for (const s of check) for (const e of asArray(o[s.k])) seen.add(rlKey(e));
+    }
     let added = 0;
     for (const e of items || []) {
       const k = (e.id || '') + '|' + (e.src || '');
       if (seen.has(k)) continue;
       seen.add(k);
-      cur.unshift({
-        id: String(e.id || ''),
-        mid: String(e.mid || ''),
-        n: String(e.n || '').slice(0, 40),
-        x: String(e.x || '').slice(0, 500), // 全文（截 500）
-        sc: e.sc == null ? null : Math.max(0, Math.min(99, +e.sc || 0)),
-        f: Array.isArray(e.f) ? e.f.slice(0, 4).map((s) => String(s).slice(0, 60)) : [], // 发言特征
-        src: ['api', 'dom', 'manual'].includes(e.src) ? e.src : 'dom',
-        t: +e.t || Date.now(),
-      });
+      head.unshift(rlNorm(e));
       added++;
     }
-    if (cur.length > 2000) cur.length = 2000;
-    await chrome.storage.local.set({ removedLog: cur });
-    return { ok: true, added, total: cur.length };
+    spill();
+    let total = rlTotal(head, meta);
+    while (total > RL_MAX && meta.segs.length) {
+      const s = meta.segs.shift(); // 最旧的一段整段丢弃
+      total -= s.n || 0;
+      if (s.k in out) delete out[s.k];
+      else dels.push(s.k);
+    }
+    if (total > RL_MAX) head.length = Math.max(0, head.length - (total - RL_MAX));
+    out.removedLog = head;
+    out.removedMeta = meta;
+    await chrome.storage.local.set(out);
+    if (dels.length) await chrome.storage.local.remove(dels);
+    return { ok: true, added, total: rlTotal(head, meta) };
   });
 }
 function rlClear() {
   return enqueue('removedLog', async () => {
-    await chrome.storage.local.set({ removedLog: [] });
+    const meta = await rlMeta();
+    if (meta.segs.length) await chrome.storage.local.remove(meta.segs.map((s) => s.k));
+    await chrome.storage.local.set({ removedLog: [], removedMeta: { segs: [], next: 1 } });
     return { ok: true };
   });
 }

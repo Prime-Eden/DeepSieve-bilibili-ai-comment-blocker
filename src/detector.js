@@ -377,7 +377,7 @@
   const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\/|-]/g, '\\$&');
   DFY.customHit = null;
   DFY.compileWords = function (words) {
-    const parts = (Array.isArray(words) ? words : []).filter((w) => typeof w === 'string' && w).map(escapeRe).slice(0, 500);
+    const parts = (Array.isArray(words) ? words : []).filter((w) => typeof w === 'string' && w).map(escapeRe).slice(0, 5000);
     let re = null;
     if (parts.length) {
       try {

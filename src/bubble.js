@@ -33,14 +33,14 @@
 .flash{position:absolute;right:0;bottom:calc(100% + 12px);white-space:nowrap;padding:7px 12px;border-radius:9px;background:#1f2329;color:#9fe5bb;font:600 12px/1.5 -apple-system,BlinkMacSystemFont,\"PingFang SC\",\"Microsoft YaHei\",sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.3);pointer-events:none;opacity:0;transition:opacity .2s}
 .flash.on{opacity:1}
 .wrap.below .flash{bottom:auto;top:calc(100% + 12px)}
-.wrap.left-ex .menu{right:auto;left:0}
+.wrap.left-ex .menu{right:auto;left:0;transform-origin:0 100%}
 .wrap.left-ex .flash{right:auto;left:0}
 .menu.on{animation:dfypop .14s cubic-bezier(.2,.9,.3,1)}
-@keyframes dfypop{from{opacity:0;translate:0 4px}to{opacity:1;translate:0 0}}
+@keyframes dfypop{from{opacity:0;translate:0 6px;scale:.96}to{opacity:1;translate:0 0;scale:1}}
 
 /* 面板：颜色全部走变量，深色只改变量（旧写法 .dk .menu 永远选不中自己，深色底色失效） */
 .menu{--ink:#1f2329;--mut:#667085;--faint:#98a2b3;--surface:#fff;--line:rgba(16,24,40,.08);--field:rgba(16,24,40,.06);--tint:rgba(37,70,184,.08);--tint-h:rgba(37,70,184,.14);--acc:#2546b8;--acc-h:#1d3a9c;--acc-t:#2546b8;--danger:#c2455a;
-  position:absolute;right:0;bottom:calc(100% + 10px);width:276px;padding:14px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:0 1px 2px rgba(16,24,40,.06),0 18px 40px -14px rgba(16,24,40,.32);color:var(--ink)}
+  transform-origin:100% 100%;position:absolute;right:0;bottom:calc(100% + 10px);width:276px;padding:14px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:0 1px 2px rgba(16,24,40,.06),0 18px 40px -14px rgba(16,24,40,.32);color:var(--ink)}
 .menu.dk{--ink:#eceef3;--mut:#a3a9b8;--faint:#7c8392;--surface:#25272d;--line:rgba(255,255,255,.1);--field:rgba(255,255,255,.08);--tint:rgba(143,176,255,.12);--tint-h:rgba(143,176,255,.2);--acc:#4a6ee0;--acc-h:#5b7be8;--acc-t:#9db8ff;--danger:#e0707f}
 .hd{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 .hd b{font-size:14px;font-weight:700}
@@ -90,12 +90,29 @@
 .rlist.open{max-height:264px;overflow-y:auto;margin:0 -6px;padding:0 6px}
 .rb.open{align-items:flex-start;padding:7px 6px}
 .rb-main{flex:1;min-width:0}
+.rlist .more{display:block;width:100%;margin:6px 0 2px;padding:6px 0;border:0;border-radius:9px;background:var(--tint);color:var(--acc-t);font-size:11.5px;font-weight:600;cursor:pointer}
+.rlist .more:hover{background:var(--tint-h)}
 .rb-hd{display:flex;align-items:center;gap:6px;margin-bottom:2px;font-size:11.5px}
 .rb-hd a,.rb .t a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--ink);text-decoration:none}
 .rb-hd a:hover,.rb .t a:hover{color:var(--acc-t);text-decoration:underline}
-.rb-acts{flex:none;display:flex;gap:8px}
-.rb.open .rb-acts{flex-direction:column;gap:2px;align-items:flex-end}
-.rb-hd i{flex:none;font-style:normal;font-size:10px;line-height:16px;padding:0 5px;border-radius:999px;background:var(--field);color:var(--faint);font-variant-numeric:tabular-nums}
+.rb{max-height:240px;transition:max-height .24s ease,opacity .2s ease,padding .24s ease}
+.rb.gone{max-height:0;opacity:0;padding-top:0;padding-bottom:0;overflow:hidden}
+.rb.gone .rb-tx,.rb.gone .t{text-decoration:line-through;color:var(--faint)}
+.rb-acts{flex:none;display:flex;gap:4px;align-items:center}
+.rb.open .rb-acts{margin-left:auto;opacity:0;transition:opacity .15s ease}
+.rb.open:hover .rb-acts,.rb.open:focus-within .rb-acts{opacity:1}
+.rb .act{flex:none;display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 8px 0 6px;border:0;border-radius:999px;background:var(--tint);color:var(--acc-t);font-size:11px;font-weight:600;line-height:22px;cursor:pointer;transition:background .12s ease,color .12s ease}
+.rb .act:hover{background:var(--acc);color:#fff;text-decoration:none}
+.rb .act.pass{background:var(--field);color:var(--mut)}
+.rb .act.pass:hover{background:var(--mut);color:var(--surface)}
+.rb .act svg{flex:none;pointer-events:none}
+.rb:not(.open) .act{width:22px;padding:0;justify-content:center}
+.rb:not(.open) .act .lb{display:none}
+.dots{flex:none;display:inline-flex;gap:2px;align-items:center}
+.dots i{width:5px;height:5px;border-radius:50%;background:var(--field);padding:0;line-height:0}
+.dots i.on{background:#e8964a}
+.dots.hot i.on{background:#e0566b}
+@media (prefers-reduced-motion: reduce){.rb,.rb.open .rb-acts{transition:none}}
 .rb-tx{font-size:12px;line-height:1.55;color:var(--ink);word-break:break-all;white-space:pre-wrap;max-height:7.8em;overflow:hidden}
 .empty{font-size:11.5px;color:var(--faint);padding:4px 0 6px}
 .tools{display:flex;align-items:center;gap:4px;margin-top:8px;padding-top:10px;border-top:1px solid var(--line)}
@@ -326,6 +343,7 @@
   const BAND_LABELS = ['人类', '低疑', '可疑', '判鱼'];
 
   let menuSig = '';
+  let recentLimit = 30; // 展开后一次显示多少条，点「再显示」每次加 30
   let recentOpen = false; // 「最近隐藏」是否展开（展开后显示评论全文与判定依据）
   function renderMenu() {
     if (!menu) return;
@@ -335,14 +353,14 @@
     const bands = s.bands || [0, 0, 0, 0];
     const sum = bands[0] + bands[1] + bands[2] + bands[3];
     const allRemoved = DFY.comments.removedList ? DFY.comments.removedList() : [];
-    const recent = allRemoved.slice(0, recentOpen ? 30 : 3);
+    const recent = allRemoved.slice(0, recentOpen ? recentLimit : 3);
     const enabled = !!(DFY.settings && DFY.settings.enabled);
     const showCount = !!(DFY.settings && DFY.settings.showCount);
     const ms = DFY.manualStats || {};
     const mKeys = Object.keys(ms).filter((k) => ms[k] > 0).sort((a, b) => ms[b] - ms[a]); // 只展示净确认数为正的（放过记为负）
     const mCount = mKeys.reduce((s2, k) => s2 + ms[k], 0);
     // 签名对比：内容没变就一个字都不写；记录 ID 一并纳入，保证恢复/替换后也会刷新
-    const sig = JSON.stringify([n, s.accounts || 0, bands.join(','), th, enabled, showCount, allRemoved.length, recentOpen, recent.map((x) => x.id).join(','), mCount, mKeys.slice(0, 2).join(','), ver(), dark()]);
+    const sig = JSON.stringify([n, s.accounts || 0, bands.join(','), th, enabled, showCount, allRemoved.length, recentOpen, recentLimit, recent.map((x) => x.id).join(','), mCount, mKeys.slice(0, 2).join(','), ver(), dark()]);
     if (sig === menuSig) return;
     menuSig = sig;
     menu.classList.toggle('dk', dark());
@@ -383,13 +401,22 @@
     q('.rc').textContent = allRemoved.length ? `${allRemoved.length} 条` : '';
     const srcTag = (x) => (x.src === 'api' ? '接口拦截' : '页面隐藏');
     const nameHtml = (x) => (x.mid ? `<a href="https://space.bilibili.com/${esc(x.mid)}" target="_blank" rel="noopener" title="打开主页，查看详细判定">${esc(x.name || x.mid)}</a>` : `<span>${esc(x.name || '?')}</span>`);
-    const BTN_NO = (x) => `<button data-rb="${esc(x.mid || '')}" title="不是 AI：加入放行名单，并把命中的特征记为误判">不是</button>`;
-    const BTN_PASS = (x) => `<button data-rp="${esc(x.mid || '')}" title="不隐藏这个账号，不记为误判">放过</button>`;
+    const IC_NO = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    const IC_PASS = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
+    const BTN_NO = (x) => `<button class="act" data-rb="${esc(x.mid || '')}" title="不是 AI：加入放行名单，并把命中的特征记为误判">${IC_NO}<span class="lb">不是</span></button>`;
+    const BTN_PASS = (x) => `<button class="act pass" data-rp="${esc(x.mid || '')}" title="不隐藏这个账号，不记为误判">${IC_PASS}<span class="lb">放过</span></button>`;
+    // 嫌疑分用 5 颗圆点表示（每 20% 一颗），具体百分比放在悬停提示里
+    const dotsHtml = (x) => {
+      if (x.score == null) return '';
+      const n = Math.max(1, Math.min(5, Math.ceil(x.score / 20)));
+      return `<span class="dots${n >= 4 ? ' hot' : ''}" title="嫌疑分 ${esc(x.score)}%">${[1, 2, 3, 4, 5].map((k) => `<i${k <= n ? ' class="on"' : ''}></i>`).join('')}</span>`;
+    };
     const rowHtml = (x) =>
       recentOpen
-        ? `<div class="rb open" title="${esc(srcTag(x))}"><div class="rb-main"><div class="rb-hd">${nameHtml(x)}${x.score != null ? `<i>${esc(x.score)}%</i>` : ''}</div><div class="rb-tx">${esc((x.text || '').slice(0, 300))}</div></div><div class="rb-acts">${BTN_NO(x)}${BTN_PASS(x)}</div></div>`
+        ? `<div class="rb open" title="${esc(srcTag(x))}"><div class="rb-main"><div class="rb-hd">${nameHtml(x)}${dotsHtml(x)}<span class="rb-acts">${BTN_NO(x)}${BTN_PASS(x)}</span></div><div class="rb-tx">${esc((x.text || '').slice(0, 300))}</div></div></div>`
         : `<div class="rb" title="${esc((x.text || '') + '（' + srcTag(x) + '）')}"><span class="t">${nameHtml(x)}<span class="txt"> · ${esc((x.text || '').slice(0, 16))}</span></span><span class="rb-acts">${BTN_NO(x)}</span></div>`;
-    const recentHtml = recent.length ? recent.map(rowHtml).join('') : '<div class="empty">本页还没有隐藏过评论</div>';
+    const moreHtml = recentOpen && allRemoved.length > recentLimit ? `<button class="more" data-a="more">再显示 30 条（还有 ${allRemoved.length - recentLimit} 条）</button>` : '';
+    const recentHtml = recent.length ? recent.map(rowHtml).join('') + moreHtml : '<div class="empty">本页还没有隐藏过评论</div>';
     const rlist = q('.rlist');
     rlist.classList.toggle('open', recentOpen && recent.length > 0);
     const expBtn = q('[data-a="expand"]');
@@ -425,16 +452,14 @@
         return;
       }
       const rb = e.target.closest('[data-rb]');
-      if (rb) {
-        e.stopPropagation();
-        await DFY.comments.restore(rb.dataset.rb); // 不是 AI：放行 + 记为误判
-        renderMenu();
-        return;
-      }
       const rp = e.target.closest('[data-rp]');
-      if (rp) {
+      if (rb || rp) {
         e.stopPropagation();
-        await DFY.comments.restore(rp.dataset.rp, { learn: false }); // 放过：只放行
+        const row = (rb || rp).closest('.rb');
+        if (row) row.classList.add('gone'); // 划线并收起，作为已处理的反馈
+        await new Promise((r) => setTimeout(r, 240));
+        if (rb) await DFY.comments.restore(rb.dataset.rb); // 不是 AI：放行 + 记为误判
+        else await DFY.comments.restore(rp.dataset.rp, { learn: false }); // 放过：只放行
         renderMenu();
         return;
       }
@@ -443,8 +468,15 @@
       e.stopPropagation();
       const act = a.dataset.a;
       // 普通操作原地生效并保留菜单；只有需要离开当前交互的动作才关闭
+      if (act === 'more') {
+        recentLimit += 30;
+        menuSig = '';
+        renderMenu();
+        return;
+      }
       if (act === 'expand') {
         recentOpen = !recentOpen;
+        if (!recentOpen) recentLimit = 30;
         menuSig = '';
         renderMenu();
         return;
@@ -560,6 +592,12 @@
    * 注意：只看 showBubble，不看 enabled——暂停屏蔽时悬浮台要留着，方便原地恢复。 */
   DFY.bubble = {
     flash,
+    /** 计数 / 记录变化时立即刷新角标（菜单开着时一并刷新），不再等 1.5 秒的定时器 */
+    refresh() {
+      if (!(host && host.isConnected)) return;
+      updateBadge();
+      if (open && menu) renderMenu();
+    },
     /** 只管显示/隐藏；绝不动菜单开合状态——菜单被随机关闭的元凶就是这里曾经的 close() */
     sync() {
       if (DFY.settings && DFY.settings.showBubble && isVideoPage()) {

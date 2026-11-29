@@ -133,7 +133,9 @@ button.pri,button.danger{background:var(--acc);color:#fff}
 button.pri:hover,button.danger:hover{background:var(--acc-h)}
 button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .empty{color:var(--faint)}
-@media (prefers-reduced-motion: reduce){.gauge i{transition:none}}
+.sp{display:inline-block;width:11px;height:11px;margin-right:6px;vertical-align:-1px;border:2px solid var(--field);border-top-color:var(--acc);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){.gauge i{transition:none}.sp{animation-duration:2.4s}}
 `;
 
   let host = null, root = null, card = null, current = null, running = false;
@@ -213,7 +215,7 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
     const llm = r.llm
       ? `<div class="llm">DeepSeek：AI 概率 ${r.llm.ai}% · ${esc(r.llm.reason || '')}${r.llm.cached ? '（7 天内判过）' : ''}</div>`
       : state.llmLoading
-        ? '<div class="llm">DeepSeek 分析中</div>'
+        ? '<div class="llm"><i class="sp"></i>DeepSeek 分析中</div>'
         : '';
     const btns = [];
     if (blocked) btns.push('<button class="pri" data-a="unblock">取消屏蔽</button>');
