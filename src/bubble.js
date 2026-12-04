@@ -403,8 +403,8 @@
     const nameHtml = (x) => (x.mid ? `<a href="https://space.bilibili.com/${esc(x.mid)}" target="_blank" rel="noopener" title="打开主页，查看详细判定">${esc(x.name || x.mid)}</a>` : `<span>${esc(x.name || '?')}</span>`);
     const IC_NO = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
     const IC_PASS = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13M13 6l6 6-6 6"/></svg>';
-    const BTN_NO = (x) => `<button class="act" data-rb="${esc(x.mid || '')}" title="不是 AI：加入放行名单，并把命中的特征记为误判">${IC_NO}<span class="lb">不是</span></button>`;
-    const BTN_PASS = (x) => `<button class="act pass" data-rp="${esc(x.mid || '')}" title="不隐藏这个账号，不记为误判">${IC_PASS}<span class="lb">放过</span></button>`;
+    const BTN_NO = (x) => `<button class="act" data-rb="${esc(x.mid || '')}" title="不是 AI：永久加入放行名单，并把命中的特征记为误判">${IC_NO}<span class="lb">不是</span></button>`;
+    const BTN_PASS = (x) => `<button class="act pass" data-rp="${esc(x.mid || '')}" title="暂时放过（7 天）：先放回来看看，不进白名单、不记为误判；确定之后可以再拉黑">${IC_PASS}<span class="lb">放过</span></button>`;
     // 嫌疑分用 5 颗圆点表示（每 20% 一颗），具体百分比放在悬停提示里
     const dotsHtml = (x) => {
       if (x.score == null) return '';

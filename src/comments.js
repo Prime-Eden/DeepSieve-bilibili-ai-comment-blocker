@@ -150,6 +150,11 @@
       a.verdict = { score: 0, level: 'human', reasons: [{ w: -99, why: '在白名单里' }] };
       return;
     }
+    if (DFY.isPassed(mid)) {
+      // 暂时放过：到期前不参与任何判断（不隐藏、不写名单、不学习），屏蔽名单里的记录保留，到期后恢复
+      a.verdict = { score: 0, level: 'human', reasons: [{ w: 0, why: '已暂时放过（到期前不处理）' }] };
+      return;
+    }
     const off = DFY.judge(a.acc, its.map((i) => ({ text: i.text, isReply: i.isReply })), { upMid, topCount: its.filter((i) => !i.isReply).length, priorPages: DFY.memory.prior(mid), calledOut: callout.get(String(mid)) || 0, sameSecond: sameSecondOf(a), aiTopic, manualStats: DFY.manualStats || {} });
     let score = off.score;
     const reasons = off.reasons.slice();
@@ -626,7 +631,8 @@
 
   /** 手动拉黑（框选/徽标清理共用）：名单写入走后台队列，judge 后 doRender 自动隐藏/计数/记录 */
   async function blockMids(mids, score, opts = {}) {
-    const list = [...mids].filter((mid) => !DFY.lists.white[mid]);
+    // 手动拉黑是明确操作，优先于白名单和暂时放过（后台写名单时一并清掉它们），不再因为已放行而无效
+    const list = [...mids].map(String).filter(Boolean);
     if (!list.length) return 0;
     if (opts.grace) {
       // 撤销窗口必须在写名单之前建立：名单写入会触发存储事件 → 重判 → 渲染，若 grace 还没登记，评论会先隐藏再弹回
@@ -650,6 +656,8 @@
       if (Object.keys(stats).length) await DFY.callBg({ type: 'ms-add', tags: stats });
     }
     for (const mid of list) {
+      delete DFY.lists.white[mid];
+      delete DFY.lists.pass[mid];
       DFY.lists.block[mid] = Object.assign(DFY.lists.block[mid] || { t: Date.now() }, { m: 1 });
       const a = accounts.get(mid);
       if (a) judge(a);
@@ -775,26 +783,36 @@
     }
   }
   C.removedList = () => removedLog.slice(0, 500);
-  /** 恢复 = 加入白名单 + 移出屏蔽名单（后台原子完成）；接口层拦掉的评论刷新页面后才会重新出现 */
-  /** 放行一个账号。opts.learn 默认 true：同时把它命中的特征记为误判（「不是 AI」）；false = 只放行（「放过」）。 */
+  /** 放行一个账号，两种：
+   *  默认（「不是 AI」）：永久加入白名单 + 移出屏蔽名单，并把它命中的特征记为误判；
+   *  opts.learn === false（「放过」）：只是暂时放回去（DFY.PASS_MS，7 天），不进白名单、不动屏蔽名单、不学习——
+   *  拿不准时先放回来看看，确定之后再「不是」或「拉黑」。接口层拦掉的评论没进过 DOM，刷新页面后才会重新出现。 */
   C.restore = async function (mid, opts = {}) {
     mid = String(mid || '');
     if (!mid || DFY.lists.white[mid]) return;
+    const temp = opts.learn === false;
     const a = accounts.get(mid);
     const name = a ? a.acc.uname : ((removedLog.find((x) => x.mid === mid) || {}).name || '');
     const reasons = a && a.verdict ? a.verdict.reasons : []; // 放行前取依据，放行后判定会变
-    if (DFY.callBg) await DFY.callBg({ type: 'wl-promote', mid, name });
-    const learned = opts.learn === false ? 0 : await C.feedbackHuman(reasons);
-    // 接口层拦掉的评论没进过 DOM，不会被「放回来」逻辑回退：这里按账号精确回退计数；这些评论刷新页面后才会重新出现
+    let learned = 0;
+    if (temp) {
+      if (DFY.callBg) await DFY.callBg({ type: 'pass-add', mid, name });
+      DFY.lists.pass[mid] = { n: name, t: Date.now(), x: Date.now() + DFY.PASS_MS };
+    } else {
+      if (DFY.callBg) await DFY.callBg({ type: 'wl-promote', mid, name });
+      learned = await C.feedbackHuman(reasons);
+      DFY.lists.white[mid] = { n: name, t: Date.now() };
+      delete DFY.lists.pass[mid];
+      delete DFY.lists.block[mid];
+    }
+    // 接口层拦掉的评论没进过 DOM，不会被「放回来」逻辑回退：这里按账号精确回退计数
     const ap = apiByMid.get(mid);
     if (ap) {
       DFY.counter.add(-ap.r, -ap.p);
       apiByMid.delete(mid);
     }
     const tail = ap ? '（被拦截的评论刷新页面后恢复）' : '';
-    if (DFY.bubble && DFY.bubble.flash) DFY.bubble.flash((opts.learn === false ? '已放过' : learned ? '已标记为不是 AI，相关特征已记为误判' : '已标记为不是 AI') + tail);
-    DFY.lists.white[mid] = { n: name, t: Date.now() };
-    delete DFY.lists.block[mid];
+    if (DFY.bubble && DFY.bubble.flash) DFY.bubble.flash((temp ? '已暂时放过 7 天' : learned ? '已标记为不是 AI，相关特征已记为误判' : '已标记为不是 AI') + tail);
     // 会话回收站同步移除该账号的记录，恢复动作立刻可见
     for (let i = removedLog.length - 1; i >= 0; i--) if (String(removedLog[i].mid) === mid) removedLog.splice(i, 1);
     if (a) judge(a);
@@ -1038,7 +1056,7 @@
     clearTimeout(llmTimer);
     llmTimer = setTimeout(() => {
       const minOff = aiTopic ? 10 : 20; // AI 话题视频：可疑池放宽，交给精判把关（精判占最终分 55%，保精度）
-      const list = [...accounts.values()].filter((a) => a.verdict && !a.llm && !llmDone.has(a.acc.mid) && !DFY.lists.white[a.acc.mid] && !DFY.lists.block[a.acc.mid] && a.verdict.offline >= minOff && a.verdict.offline < 85);
+      const list = [...accounts.values()].filter((a) => a.verdict && !a.llm && !llmDone.has(a.acc.mid) && !DFY.lists.white[a.acc.mid] && !DFY.isPassed(a.acc.mid) && !DFY.lists.block[a.acc.mid] && a.verdict.offline >= minOff && a.verdict.offline < 85);
       if (list.length) C.llmJudge(list.slice(0, 8));
     }, 1500);
   }

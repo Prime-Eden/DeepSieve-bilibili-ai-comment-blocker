@@ -161,8 +161,9 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
         card.style.display = 'none';
       } else if (act === 'block') {
         if (DFY.callBg) await DFY.callBg({ type: 'bl-promote', mid: p.mid, name: p.uname, avatar: p.avatar, score: current.score });
-        DFY.lists.block[p.mid] = { t: Date.now() };
+        DFY.lists.block[p.mid] = { t: Date.now(), m: 1 };
         delete DFY.lists.white[p.mid];
+        delete DFY.lists.pass[p.mid]; // 手动拉黑优先于放行（后台同样会清掉）
         current.score = Math.max(current.score, 99);
         render(current);
       } else if (act === 'unblock') {
@@ -170,15 +171,17 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
         delete DFY.lists.block[p.mid];
         render(current);
       } else if (act === 'pass') {
-        if (DFY.callBg) await DFY.callBg({ type: 'wl-promote', mid: p.mid, name: p.uname });
-        DFY.lists.white[p.mid] = { n: p.uname };
+        // 放过：暂时放回去，不进白名单、不学习；确定之后再「不是」或「屏蔽」
+        if (DFY.callBg) await DFY.callBg({ type: 'pass-add', mid: p.mid, name: p.uname });
+        DFY.lists.pass[p.mid] = { n: p.uname, t: Date.now(), x: Date.now() + DFY.PASS_MS };
         current.score = 0;
-        current.reasons.unshift({ w: -99, why: '已放过该账号' });
+        current.reasons.unshift({ w: 0, why: '已暂时放过（7 天）' });
         render(current);
       } else if (act === 'white') {
         if (DFY.callBg) await DFY.callBg({ type: 'wl-promote', mid: p.mid, name: p.uname });
         if (DFY.comments && DFY.comments.feedbackHuman) await DFY.comments.feedbackHuman(current.reasons); // 放过 = 把命中的特征记为误判
         DFY.lists.white[p.mid] = { n: p.uname };
+        delete DFY.lists.pass[p.mid];
         current.score = 0;
         current.reasons.unshift({ w: -99, why: '已标记为不是 AI' });
         render(current);
@@ -203,7 +206,7 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
     const p = r.prof;
     const info = levelInfo(r.score);
     const blocked = DFY.lists.block[p.mid];
-    const white = DFY.lists.white[p.mid];
+    const white = DFY.lists.white[p.mid] || (DFY.isPassed(p.mid) ? { pass: true } : null);
     const dk = /dark/.test(document.documentElement.className || '') || document.documentElement.getAttribute('data-theme') === 'dark';
     card.classList.toggle('dk', dk);
     card.dataset.lv = info.lv;
@@ -222,7 +225,7 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
     else if (info.lv !== 'human') btns.push('<button class="danger" data-a="block">屏蔽此账号</button>');
     if (canLLM && !r.llm && !state.llmLoading) btns.push('<button data-a="llm">DeepSeek 精判</button>');
     if (!canLLM) btns.push('<button data-a="cfg">配置精判</button>');
-    if (!white && info.lv !== 'human') btns.push('<button data-a="white" title="不是 AI：加入放行名单，并把命中的特征记为误判">不是</button><button data-a="pass" title="不隐藏这个账号，不记为误判">放过</button>');
+    if (!white && info.lv !== 'human') btns.push('<button data-a="white" title="不是 AI：永久加入放行名单，并把命中的特征记为误判">不是</button><button data-a="pass" title="暂时放过（7 天）：先放回来看看，不进白名单、不记为误判；确定之后可以再屏蔽">放过</button>');
     card.innerHTML = `
 <div class="hd"><b>账号鉴定</b><span class="uid">UID ${esc(p.mid)}</span><span class="x" data-a="close" title="关闭" role="button" aria-label="关闭">×</span></div>
 ${blocked ? `<div class="notice">已在屏蔽名单里</div>` : white ? `<div class="notice">在放行名单里</div>` : ''}
@@ -278,7 +281,10 @@ ${llm}
       if (!r) return;
       if (DFY.lists.white[mid]) {
         r.score = 0;
-        r.reasons.unshift({ w: -99, why: '已放过该账号' });
+        r.reasons.unshift({ w: -99, why: '已标记为不是 AI' });
+      } else if (DFY.isPassed(mid)) {
+        r.score = 0;
+        r.reasons.unshift({ w: 0, why: '已暂时放过（7 天）' });
       }
       const cached = DFY.settings.llmEnabled && DFY.settings.llmKey ? DFY.memory.llmGet(mid) : null;
       if (cached) r.llm = { ai: cached.ai, reason: cached.r, cached: true }, (r.score = Math.round(r.offline * 0.3 + r.llm.ai * 0.7));
@@ -286,7 +292,7 @@ ${llm}
       render(r);
       DFY.bump('verdicts');
       const s = DFY.settings;
-      if (s.llmEnabled && s.llmKey && s.llmAuto && DFY.canLLM && !cached && r.score >= 20 && r.score < 85 && !DFY.lists.white[mid]) setTimeout(() => S.llm(r), 1500);
+      if (s.llmEnabled && s.llmKey && s.llmAuto && DFY.canLLM && !cached && r.score >= 20 && r.score < 85 && !DFY.lists.white[mid] && !DFY.isPassed(mid)) setTimeout(() => S.llm(r), 1500);
     } finally {
       running = false;
     }

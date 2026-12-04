@@ -30,6 +30,7 @@
     bubbleHinted: false, // 首次显示悬浮台时的一次性提示是否已出过
     removedLog: [], // 隐藏总记录的最新一段（≤500 条）；更早的封存在 removedLog:s<序号>，总上限 20000 条，新的挤掉旧的
     removedMeta: { segs: [], next: 1 }, // 封存段清单（旧→新）
+    passlist: {}, // 暂时放过的账号：mid → { n, t, x（到期时间）}，到期自动失效；与白名单（永久）区分
     importLog: [], // 导入历史（名单页底部展示，上限 50 条）
     manualStats: {}, // 人工拉黑特征计数：tag -> 次数（判定强化的反馈回路，上限 200 个标签）
   };
@@ -186,5 +187,13 @@
       }, 2000);
     },
   };
+
+  /* 「放过」是暂时的：到期前不处理该账号，到期后恢复判定；「不是 AI」才是永久白名单。 */
+  DFY.PASS_MS = 7 * 24 * 3600 * 1000;
+  DFY.isPassed = (mid) => {
+    const p = DFY.lists && DFY.lists.pass && DFY.lists.pass[mid];
+    return !!(p && p.x > Date.now());
+  };
+  DFY.passMids = () => Object.keys((DFY.lists && DFY.lists.pass) || {}).filter((m) => DFY.isPassed(m));
 
 })();

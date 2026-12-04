@@ -202,6 +202,7 @@ select { margin-bottom: 4px; }
 .intro dd { color: var(--mut); min-width: 0; }
 .intro dd b { color: var(--ink); font-weight: 600; }
 .list li .tag { flex: none; font-style: normal; font-size: 10px; line-height: 16px; padding: 0 6px; border-radius: 999px; background: var(--field); color: var(--faint); }
+.list li .tag.temp { background: rgba(232, 150, 74, .16); color: #d9822b; }
 .list li .tag.hand { background: var(--tint); color: var(--acc-t); }
 details.adv { padding: 0; }
 details.adv > summary { list-style: none; cursor: pointer; padding: 12px 14px; font-size: 12px; font-weight: 600; color: var(--mut); display: flex; align-items: center; gap: 6px; }

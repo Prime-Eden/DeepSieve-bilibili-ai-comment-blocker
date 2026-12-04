@@ -146,7 +146,7 @@
   /* ================= 职责 2：接口层拦截（融合自 blocker，MIT） ================= */
 
   const LS_KEY = 'dfy-rules-v1';
-  const RULES = { on: false, keepLong: false, block: new Set(), manual: new Set(), white: new Set(), re: null, policy: 'fish' };
+  const RULES = { on: false, keepLong: false, block: new Set(), manual: new Set(), white: new Set(), pass: new Set(), re: null, policy: 'fish' };
   let fishSet = new Set(); // 隔离世界判定为鱼的 mid 集合（预隐藏用）
   let keepSet = new Set(); // 账号是鱼但这条评论要保留（长且不像 AI）的 rpid 集合：预隐藏跳过
 
@@ -159,6 +159,7 @@
     RULES.manual = new Set((j.bm || []).map(String)); // 用户明确拉黑的子集（对 UP 主也生效）
     RULES.keepLong = !!j.kl;
     RULES.white = new Set((j.w || []).map(String));
+    RULES.pass = new Set((j.ps || []).map(String)); // 暂时放过的账号：到期前接口层也不拦
     RULES.policy = j.p === 'thread' || j.p === 'ignore' ? j.p : 'fish';
     if (Array.isArray(j.words) && j.words.length) {
       try {
@@ -258,7 +259,7 @@
    *  否则接口层会先于 DOM 层的 UP 豁免把 UP 的发言删掉。 */
   function hit(r) {
     const mid = midOf(r);
-    if (RULES.white.has(mid)) return false;
+    if (RULES.white.has(mid) || RULES.pass.has(mid)) return false;
     if (RULES.block.has(mid) && !(curUp && mid === curUp && !RULES.manual.has(mid))) {
       // 「保留长且不像 AI 的评论」：自动累积条目的长评论不在接口层一刀切，交给 DOM 层逐条判；手动拉黑的照拦
       if (!(RULES.keepLong && !RULES.manual.has(mid) && keepLenOf(textOf(r)) >= 60)) return true;

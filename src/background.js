@@ -153,14 +153,22 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
       return { ok: true };
     }
     // 名单/记录写操作：全部进串行队列
-    if (msg.type === 'bl-add') return blAdd(msg.entries);
+    if (msg.type === 'bl-add')
+      return blAdd(msg.entries).then(async (r) => {
+        const manual = Object.entries(msg.entries || {}).filter(([, v]) => v && v.m).map(([k]) => k);
+        if (manual.length) await passDel(manual); // 手动拉黑优先于暂时放过
+        return r;
+      });
     if (msg.type === 'bl-del') return blDel(String(msg.mid || ''));
     if (msg.type === 'bl-clear') return blClear();
     if (msg.type === 'wl-add') return wlAdd(msg.entries);
     if (msg.type === 'wl-del') return wlDel(String(msg.mid || ''));
     if (msg.type === 'wl-clear') return wlClear();
-    if (msg.type === 'wl-promote') return wlPromote(String(msg.mid || ''), msg.name);
-    if (msg.type === 'bl-promote') return blPromote(String(msg.mid || ''), msg.name, msg.avatar, msg.score);
+    if (msg.type === 'wl-promote') return wlPromote(String(msg.mid || ''), msg.name).then(async (r) => (await passDel([String(msg.mid || '')]), r));
+    if (msg.type === 'pass-add') return passAdd(String(msg.mid || ''), msg.name);
+    if (msg.type === 'pass-del') return passDel([String(msg.mid || '')]);
+    if (msg.type === 'pass-clear') return passClear();
+    if (msg.type === 'bl-promote') return blPromote(String(msg.mid || ''), msg.name, msg.avatar, msg.score).then(async (r) => (await passDel([String(msg.mid || '')]), r));
     if (msg.type === 'rl-append') return rlAppend(msg.items, !!msg.deep);
     if (msg.type === 'rl-clear') return rlClear();
     if (msg.type === 'il-append') return ilAppend(msg.kind, msg.added, msg.total);
@@ -208,16 +216,20 @@ function asArray(v) {
 }
 
 function blAdd(entries) {
-  return enqueue('blocklist', async () => {
+  return enqueueBoth(['blocklist', 'whitelist'], async () => {
     const o = await chrome.storage.local.get(['blocklist', 'whitelist']);
     const bl = asObject(o.blocklist), wl = asObject(o.whitelist);
-    let added = 0;
+    let added = 0, wlChanged = false;
     for (const [mid, v] of Object.entries(entries || {})) {
-      if (wl[mid]) continue;
+      if (wl[mid]) {
+        if (!(v && v.m)) continue; // 自动累积不碰白名单
+        delete wl[mid]; // 用户明确拉黑：优先于白名单（以前拉黑了也没效果，要先去名单里把放行删掉）
+        wlChanged = true;
+      }
       if (!bl[mid]) (bl[mid] = v), added++;
       else if (v && v.m && !bl[mid].m) bl[mid].m = 1; // 自动累积的条目被用户明确拉黑：升级为手动（对 UP 主也生效）
     }
-    await chrome.storage.local.set({ blocklist: bl });
+    await chrome.storage.local.set(wlChanged ? { blocklist: bl, whitelist: wl } : { blocklist: bl });
     return { ok: true, added, total: Object.keys(bl).length };
   });
 }
@@ -258,7 +270,34 @@ function wlClear() {
     return { ok: true };
   });
 }
-/** 加白名单 + 移出屏蔽名单，原子完成（恢复/是人类共用） */
+/** 暂时放过：到期前不处理该账号（不动屏蔽名单，到期后恢复判定）。同时顺手清掉已过期的条目 */
+function passAdd(mid, name) {
+  return enqueue('passlist', async () => {
+    const pl = asObject(await getKey('passlist', {}));
+    const now = Date.now();
+    for (const k of Object.keys(pl)) if (!(pl[k] && pl[k].x > now)) delete pl[k];
+    pl[mid] = { n: name || '', t: now, x: now + PASS_MS };
+    await chrome.storage.local.set({ passlist: pl });
+    return { ok: true, until: pl[mid].x };
+  });
+}
+function passDel(mids) {
+  return enqueue('passlist', async () => {
+    const pl = asObject(await getKey('passlist', {}));
+    let changed = false;
+    for (const m of mids) if (m in pl) (delete pl[m]), (changed = true);
+    if (changed) await chrome.storage.local.set({ passlist: pl });
+    return { ok: true };
+  });
+}
+function passClear() {
+  return enqueue('passlist', async () => {
+    await chrome.storage.local.set({ passlist: {} });
+    return { ok: true };
+  });
+}
+const PASS_MS = 7 * 24 * 3600 * 1000; // 暂时放过的有效期（与页面侧 DFY.PASS_MS 一致）
+/** 加白名单 + 移出屏蔽名单，原子完成（「不是 AI」用） */
 function wlPromote(mid, name) {
   return enqueueBoth(['blocklist', 'whitelist'], async () => {
     const o = await chrome.storage.local.get(['whitelist', 'blocklist']);

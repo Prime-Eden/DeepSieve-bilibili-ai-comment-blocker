@@ -20,10 +20,10 @@
     });
   };
 
-  const [st] = await Promise.all([DFY.store.get(['settings', 'blocklist', 'whitelist', 'customWords', 'manualStats']), DFY.memory.load()]);
+  const [st] = await Promise.all([DFY.store.get(['settings', 'blocklist', 'whitelist', 'passlist', 'customWords', 'manualStats']), DFY.memory.load()]);
   DFY.settings = st.settings;
   DFY.settings.llmKey = DFY.settings.llmKey ? 'configured' : ''; // 真实密钥不出内容脚本（精判请求全部经后台）
-  DFY.lists = { block: st.blocklist, white: st.whitelist };
+  DFY.lists = { block: st.blocklist, white: st.whitelist, pass: st.passlist || {} };
   DFY.customWords = st.customWords || [];
   DFY.compileWords(DFY.customWords);
   DFY.manualStats = st.manualStats || {}; // 人工拉黑特征计数：判定引擎的强化反馈
@@ -37,7 +37,7 @@
         source: 'dfy-iso',
         type: 'rules',
         rescan, // false = 只更新拦截规则，不必让主世界清标记重送全部评论（名单纯新增时）
-        rules: { e: !!DFY.settings.enabled, kl: !!DFY.settings.keepLong, b: Object.keys(DFY.lists.block || {}), bm: Object.keys(DFY.lists.block || {}).filter((k) => DFY.lists.block[k] && DFY.lists.block[k].m), w: Object.keys(DFY.lists.white || {}), words: DFY.customWords || [], p: (DFY.settings && DFY.settings.subPolicy) || 'fish' },
+        rules: { e: !!DFY.settings.enabled, kl: !!DFY.settings.keepLong, b: Object.keys(DFY.lists.block || {}), bm: Object.keys(DFY.lists.block || {}).filter((k) => DFY.lists.block[k] && DFY.lists.block[k].m), w: Object.keys(DFY.lists.white || {}), ps: DFY.passMids(), words: DFY.customWords || [], p: (DFY.settings && DFY.settings.subPolicy) || 'fish' },
       }, location.origin);
     } catch (e) {}
   }
@@ -81,15 +81,16 @@
       DFY.lists.block = next;
     }
     if (ch.whitelist) DFY.lists.white = ch.whitelist || {};
+    if (ch.passlist) DFY.lists.pass = ch.passlist || {};
     if (ch.manualStats) DFY.manualStats = ch.manualStats || {};
     if ('seen' in ch) DFY.memory.seen = ch.seen || {};
     if ('llmCache' in ch) DFY.memory.llm = ch.llmCache || {};
-    const additiveOnly = !!(ch.blocklist && added && !ch.whitelist && !ch.customWords && !ch.settings);
+    const additiveOnly = !!(ch.blocklist && added && !ch.whitelist && !ch.passlist && !ch.customWords && !ch.settings);
     if (additiveOnly) {
       if (added.length) DFY.comments.rejudgeMids(added);
-    } else if (ch.blocklist || ch.whitelist) DFY.comments.rejudgeAll();
+    } else if (ch.blocklist || ch.whitelist || ch.passlist) DFY.comments.rejudgeAll();
     // 只有规则相关变更（名单/屏蔽词/设置）才全量下发；日志、前科、统计等高频写入不再触发
-    if (ch.blocklist || ch.whitelist || ch.customWords || ch.settings) broadcastRules(!additiveOnly);
+    if (ch.blocklist || ch.whitelist || ch.passlist || ch.customWords || ch.settings) broadcastRules(!additiveOnly);
   });
 
   // popup / 快捷键

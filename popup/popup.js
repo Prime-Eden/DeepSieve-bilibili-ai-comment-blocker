@@ -14,7 +14,7 @@
     };
   }
 
-  let S = await DFY.store.get(['settings', 'blocklist', 'whitelist', 'customWords', 'seen']);
+  let S = await DFY.store.get(['settings', 'blocklist', 'whitelist', 'passlist', 'customWords', 'seen']);
 
   /* 扩展指纹：装了两份（两套独立存储）时，两个面板的 ID 会不同，一眼分辨 */
   try {
@@ -242,6 +242,7 @@
 
   /* ---------- 本页回收站（误杀审计 + 导出） ---------- */
   let lastRemoved = [];
+  const isPassActive = (mid) => !!(S.passlist && S.passlist[mid] && S.passlist[mid].x > Date.now());
   async function renderRemoved() {
     const tab = hereTab || (await activeTab());
     if (!tab || tab.id == null) {
@@ -251,14 +252,14 @@
     }
     const st = await ask(tab.id, { dfy: 'removed' });
     // 已恢复（进了白名单）的账号不再展示在记录里——「恢复没生效」的观感问题
-    lastRemoved = ((st && st.items) || []).filter((x) => !(S.whitelist && S.whitelist[x.mid]));
+    lastRemoved = ((st && st.items) || []).filter((x) => !(S.whitelist && S.whitelist[x.mid]) && !isPassActive(x.mid));
     $('rb-n').textContent = lastRemoved.length;
     $('rb').innerHTML = lastRemoved.length
       ? lastRemoved
           .slice(0, rbLimit)
           .map(
             (x) =>
-              `<li><a class="n" href="https://space.bilibili.com/${esc(x.mid || '')}" target="_blank">${esc(x.name || x.mid || '未知账号')}</a><span class="d" title="${esc(x.text || '')}">${esc((x.text || '').slice(0, 18))}${x.src === 'api' ? ' · 拦截' : ''}</span><button data-rb="${esc(x.mid || '')}" title="不是 AI：加入放行名单，并把命中的特征记为误判">不是</button><button data-rp="${esc(x.mid || '')}" title="不隐藏这个账号，不记为误判">放过</button></li>`
+              `<li><a class="n" href="https://space.bilibili.com/${esc(x.mid || '')}" target="_blank">${esc(x.name || x.mid || '未知账号')}</a><span class="d" title="${esc(x.text || '')}">${esc((x.text || '').slice(0, 18))}${x.src === 'api' ? ' · 拦截' : ''}</span><button data-rb="${esc(x.mid || '')}" title="不是 AI：永久加入放行名单，并把命中的特征记为误判">不是</button><button data-rp="${esc(x.mid || '')}" title="暂时放过（7 天）：先放回来看看，不进白名单、不记为误判；确定之后可以再拉黑">放过</button></li>`
           )
           .join('') + (lastRemoved.length > rbLimit ? moreRow('rb', lastRemoved.length - rbLimit) : '')
       : '<li class="empty">本页还没有隐藏评论</li>';
@@ -538,9 +539,10 @@
       }
     });
   const refreshLists = async () => {
-    const o = await DFY.store.get(['blocklist', 'whitelist']);
+    const o = await DFY.store.get(['blocklist', 'whitelist', 'passlist']);
     S.blocklist = o.blocklist;
     S.whitelist = o.whitelist;
+    S.passlist = o.passlist || {};
     renderLists();
     renderStats();
   };
@@ -558,6 +560,9 @@
     if (un) {
       await sendMsg({ type: 'bl-del', mid: un });
       await refreshLists();
+    }
+    if (e.target.dataset && e.target.dataset.unp) {
+      await sendMsg({ type: 'pass-del', mid: e.target.dataset.unp });
     }
     if (unw) {
       await sendMsg({ type: 'wl-del', mid: unw });
@@ -590,6 +595,7 @@
   });
   confirm2($('wl-clear'), async () => {
     await sendMsg({ type: 'wl-clear' });
+    await sendMsg({ type: 'pass-clear' });
     await refreshLists();
   });
   confirm2($('seen-clear'), async () => {
@@ -617,10 +623,18 @@
           .join('') + (bl.length > blLimit ? moreRow('bl', bl.length - blLimit) : '')
       : `<li class="empty">${q ? '没有匹配的账号' : '还没有屏蔽账号'}</li>`;
     const wl = Object.entries(S.whitelist).sort((a, b) => b[1].t - a[1].t);
-    $('wl-n').textContent = wl.length;
-    $('wl').innerHTML = wl.length
-      ? wl.map(([mid, v]) => `<li><a class="n" href="https://space.bilibili.com/${esc(mid)}" target="_blank">${esc(v.n || mid)}</a><button data-unw="${esc(mid)}">移除</button></li>`).join('')
-      : '<li class="empty">还没有放行账号</li>';
+    const ps = Object.entries(S.passlist || {}).filter(([, v]) => v && v.x > Date.now()).sort((a, b) => b[1].t - a[1].t);
+    $('wl-n').textContent = wl.length + ps.length;
+    const daysLeft = (v) => Math.max(1, Math.ceil((v.x - Date.now()) / 86400000));
+    $('wl').innerHTML =
+      wl.length || ps.length
+        ? ps
+            .map(([mid, v]) => `<li><a class="n" href="https://space.bilibili.com/${esc(mid)}" target="_blank">${esc(v.n || mid)}</a><i class="tag temp" title="暂时放过，到期后恢复判定">临时 · 剩 ${daysLeft(v)} 天</i><button data-unp="${esc(mid)}">移除</button></li>`)
+            .join('') +
+          wl
+            .map(([mid, v]) => `<li><a class="n" href="https://space.bilibili.com/${esc(mid)}" target="_blank">${esc(v.n || mid)}</a><i class="tag" title="永久放行">永久</i><button data-unw="${esc(mid)}">移除</button></li>`)
+            .join('')
+        : '<li class="empty">还没有放行账号</li>';
   }
 
   /* ---------- 名单导入 / 导出（格式与原版完全兼容） ---------- */
@@ -739,12 +753,13 @@
 
   DFY.store.onChange((ch) => {
     for (const k of ['blocklist', 'whitelist']) if (ch[k]) S[k] = Object.assign({}, DFY.DEFAULTS[k], ch[k]);
+    if (ch.passlist) S.passlist = ch.passlist || {};
     if (ch.customWords) S.customWords = ch.customWords || [];
     if ('seen' in ch) S.seen = ch.seen || {};
     if (ch.removedLog) renderRemovedAll();
     if (ch.importLog) renderImportLog();
     if (ch.blocklist || ch.whitelist || ch.removedLog || ch.importLog || 'seen' in ch) renderSelfCheck();
-    if (ch.blocklist || ch.whitelist) {
+    if (ch.blocklist || ch.whitelist || ch.passlist) {
       renderLists();
       renderStats();
     }
